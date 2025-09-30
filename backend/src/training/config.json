@@ -1,0 +1,52 @@
+{
+  "dataset": "fer2013",
+  "data_dir": "../data",
+  "model_dir": "../models",
+  "results_dir": "../results",
+  
+  "model_config": {
+    "input_shape": [48, 48, 1],
+    "num_classes": 7,
+    "architecture": "cnn"
+  },
+  
+  "training": {
+    "epochs": 50,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "test_size": 0.2,
+    "val_size": 0.2,
+    "random_state": 42,
+    "balance_dataset": true
+  },
+  
+  "data_augmentation": {
+    "rotation_range": 20,
+    "width_shift_range": 0.2,
+    "height_shift_range": 0.2,
+    "horizontal_flip": true,
+    "zoom_range": 0.2,
+    "shear_range": 0.2
+  },
+  
+  "callbacks": {
+    "early_stopping": {
+      "monitor": "val_accuracy",
+      "patience": 10,
+      "restore_best_weights": true
+    },
+    "reduce_lr": {
+      "monitor": "val_loss",
+      "factor": 0.5,
+      "patience": 5,
+      "min_lr": 1e-7
+    },
+    "model_checkpoint": {
+      "monitor": "val_accuracy",
+      "save_best_only": true
+    }
+  },
+  
+  "model_name": "emotion_cnn_v1",
+  "description": "Emotion recognition CNN trained on FER2013 dataset"
+}
