@@ -1,0 +1,14 @@
+.next/
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+.env.*
+!*.example
+.vscode/
+dist/
+build/
+coverage/
+*.log

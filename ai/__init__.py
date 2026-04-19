@@ -1,0 +1,1 @@
+"""AI prompts and offline inference helpers for JanSahayak AI."""

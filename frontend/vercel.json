@@ -1,5 +1,0 @@
-{
-  "name": "emotion-recognition-frontend",
-  "homepage": "/",
-  "proxy": "http://localhost:8000"
-}
