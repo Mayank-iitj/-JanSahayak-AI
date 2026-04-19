@@ -18,7 +18,7 @@ The product combines three layers:
 
 - Frontend: Next.js App Router, Tailwind CSS, Framer Motion, Lucide Icons
 - Backend: FastAPI, Python, Pydantic
-- AI layer: Gemma-ready prompt templates with a deterministic reasoning engine
+- AI layer: Gemma4-ready runtime with deterministic fallback
 - Data: Local JSON scheme catalog plus live official government feeds
 - UX extras: Voice input, text-to-speech, PDF export, local history, dark/light mode
 
@@ -67,6 +67,20 @@ uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 For Vercel, deploy the backend project separately from the `backend` folder. The backend bundle is self-contained, including the scheme catalog under `backend/data/schemes.json`.
+
+### Gemma4 Configuration (Optional Now)
+
+You can run the full app today without a model and it will use deterministic fallback. When you are ready to enable Gemma4, set backend environment variables:
+
+```bash
+JANSAHAYAK_GEMMA_ENDPOINT=http://127.0.0.1:11434/api/generate
+JANSAHAYAK_GEMMA_MODEL=gemma4
+JANSAHAYAK_GEMMA_TIMEOUT_SECONDS=25
+# Optional for hosted OpenAI-compatible endpoints
+JANSAHAYAK_GEMMA_API_KEY=
+```
+
+The backend auto-detects provider mode from the endpoint and reports AI readiness in `GET /health` and `GET /` under the `ai` field.
 
 ## API Endpoints
 

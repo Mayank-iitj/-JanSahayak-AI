@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from .prompts import ELIGIBILITY_PROMPT_TEMPLATE, SIMPLIFICATION_PROMPT_TEMPLATE, TRANSLATION_PROMPT_TEMPLATE
 
@@ -57,6 +60,34 @@ COMMON_TRANSLATIONS = {
         "simple": "simple",
     },
 }
+
+
+GEMMA_ENDPOINT = (os.getenv("JANSAHAYAK_GEMMA_ENDPOINT") or "").strip()
+GEMMA_API_KEY = (os.getenv("JANSAHAYAK_GEMMA_API_KEY") or "").strip()
+GEMMA_MODEL = (os.getenv("JANSAHAYAK_GEMMA_MODEL") or "gemma4").strip()
+GEMMA_TIMEOUT_SECONDS = float(os.getenv("JANSAHAYAK_GEMMA_TIMEOUT_SECONDS", "25"))
+
+
+def get_llm_runtime_status() -> dict[str, Any]:
+    endpoint = GEMMA_ENDPOINT
+    endpoint_lower = endpoint.lower()
+
+    if not endpoint:
+        provider = "disabled"
+    elif "11434" in endpoint_lower or endpoint_lower.endswith("/api/generate"):
+        provider = "ollama"
+    elif "/v1/chat/completions" in endpoint_lower or "/chat/completions" in endpoint_lower:
+        provider = "openai-compatible"
+    else:
+        provider = "generic-http"
+
+    return {
+        "llm_enabled": bool(endpoint),
+        "llm_provider": provider,
+        "llm_model": GEMMA_MODEL if endpoint else None,
+        "llm_endpoint_configured": bool(endpoint),
+        "llm_timeout_seconds": GEMMA_TIMEOUT_SECONDS,
+    }
 
 
 def _normalize_language(language: str | None) -> str:
@@ -174,6 +205,69 @@ def _status_from_score(score: int) -> str:
     return "Needs manual review"
 
 
+def _gemma_enabled() -> bool:
+    return bool(GEMMA_ENDPOINT)
+
+
+def _call_gemma(prompt: str, system: str = "You are a precise assistant for Indian public-service workflows.") -> str | None:
+    if not _gemma_enabled():
+        return None
+
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if GEMMA_API_KEY:
+        headers["Authorization"] = f"Bearer {GEMMA_API_KEY}"
+
+    endpoint = GEMMA_ENDPOINT.rstrip("/")
+
+    try:
+        with httpx.Client(timeout=GEMMA_TIMEOUT_SECONDS) as client:
+            # Support OpenAI-compatible chat endpoints.
+            if endpoint.endswith("/v1/chat/completions") or "/chat/completions" in endpoint:
+                payload = {
+                    "model": GEMMA_MODEL,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.2,
+                }
+                response = client.post(endpoint, json=payload, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+                return (
+                    data.get("choices", [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                    .strip()
+                ) or None
+
+            # Support Ollama /api/generate endpoints.
+            if endpoint.endswith("/api/generate") or endpoint.endswith("/generate"):
+                payload = {
+                    "model": GEMMA_MODEL,
+                    "prompt": f"{system}\n\n{prompt}",
+                    "stream": False,
+                }
+                response = client.post(endpoint, json=payload, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+                return (data.get("response") or "").strip() or None
+
+            # Last-resort generic JSON payload.
+            payload = {
+                "model": GEMMA_MODEL,
+                "prompt": prompt,
+                "system": system,
+                "temperature": 0.2,
+            }
+            response = client.post(endpoint, json=payload, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+            return (data.get("response") or data.get("text") or "").strip() or None
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
 def analyze_user_profile(profile: dict[str, Any]) -> dict[str, Any]:
     language = _normalize_language(profile.get("language"))
     catalog = get_scheme_catalog()
@@ -214,13 +308,28 @@ def analyze_user_profile(profile: dict[str, Any]) -> dict[str, Any]:
     else:
         summary_text = f"We found {len(recommendations)} relevant schemes for this profile, ranked by fit and eligibility."
 
+    llm_summary = None
+    if recommendations:
+        top = recommendations[0]
+        llm_prompt = (
+            "Given this profile and top government scheme match, provide a concise user-facing explanation "
+            "in under 120 words and include two practical next steps.\n\n"
+            f"Language: {language}\n"
+            f"Profile: {json.dumps(profile, ensure_ascii=False)}\n"
+            f"Top recommendation: {json.dumps(top, ensure_ascii=False)}"
+        )
+        llm_summary = _call_gemma(llm_prompt)
+
     return {
-        "engine": "deterministic-rule-based",
+        "engine": "gemma+deterministic" if llm_summary else "deterministic-rule-based",
         "language": language,
-        "summary": summary_text,
+        "summary": llm_summary or summary_text,
+        "deterministic_summary": summary_text,
         "prompt_templates": {"eligibility": ELIGIBILITY_PROMPT_TEMPLATE},
         "recommendations": recommendations,
         "comparison": recommendations[:2],
+        "llm_enabled": _gemma_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
         "generated_at": None,
     }
 
@@ -251,11 +360,28 @@ def simplify_document(text: str, language: str = "en") -> dict[str, Any]:
         warnings = [_translate_phrase(sentence, normalized_language) for sentence in warnings]
         summary_sentences = [_translate_phrase(sentence, normalized_language) for sentence in summary_sentences]
 
+    llm_text = _call_gemma(
+        (
+            "Simplify the following government/welfare text for a common citizen. "
+            "Return exactly:\n"
+            "1) one short paragraph summary\n"
+            "2) 4 bullet points\n"
+            "3) 3 action items\n"
+            "4) 2 warnings if any.\n"
+            f"Language: {normalized_language}.\n\n"
+            f"Text:\n{clean_text[:4500]}"
+        )
+    )
+
+    summary_value = " ".join(summary_sentences)
+    if llm_text:
+        summary_value = llm_text
+
     return {
-        "engine": "deterministic-rule-based",
+        "engine": "gemma+deterministic" if llm_text else "deterministic-rule-based",
         "language": normalized_language,
         "title": _localize_heading(normalized_language, "summary"),
-        "summary": " ".join(summary_sentences),
+        "summary": summary_value,
         "eli15_summary": _translate_phrase(
             "This document says what you can get, what you must do, and what happens if you miss the rules.",
             normalized_language,
@@ -264,15 +390,26 @@ def simplify_document(text: str, language: str = "en") -> dict[str, Any]:
         "key_actions": key_actions or [_translate_phrase("Read the conditions carefully.", normalized_language)],
         "warnings": warnings or [_translate_phrase("Check deadlines and required documents.", normalized_language)],
         "prompt_templates": {"simplification": SIMPLIFICATION_PROMPT_TEMPLATE},
+        "llm_enabled": _gemma_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
     }
 
 
 def translate_text(text: str, target_language: str) -> dict[str, Any]:
     normalized_language = _normalize_language(target_language)
-    translated = _translate_phrase(text, normalized_language)
+    llm_output = _call_gemma(
+        (
+            "Translate this text faithfully. Preserve meaning and keep a natural tone. "
+            f"Target language: {normalized_language}.\n\n"
+            f"Text:\n{text}"
+        )
+    )
+    translated = llm_output or _translate_phrase(text, normalized_language)
     return {
-        "engine": "deterministic-rule-based",
+        "engine": "gemma+deterministic" if llm_output else "deterministic-rule-based",
         "target_language": normalized_language,
         "translated_text": translated,
         "prompt_templates": {"translation": TRANSLATION_PROMPT_TEMPLATE},
+        "llm_enabled": _gemma_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
     }

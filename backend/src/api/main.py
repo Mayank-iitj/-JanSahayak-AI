@@ -18,12 +18,18 @@ from pydantic import BaseModel, Field
 import httpx
 from cachetools import TTLCache
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = Path(__file__).resolve().parents[3]
+
+if str(BACKEND_DIR) not in sys.path:
+    # Prefer backend-local modules (including backend/ai) for deployed/runtime consistency.
+    sys.path.insert(0, str(BACKEND_DIR))
+
 if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+    sys.path.append(str(ROOT_DIR))
 
 from src.config import get_settings
-from ai.engine import analyze_user_profile, get_scheme_catalog, simplify_document, translate_text
+from ai.engine import analyze_user_profile, get_llm_runtime_status, get_scheme_catalog, simplify_document, translate_text
 
 
 settings = get_settings()
@@ -259,24 +265,29 @@ async def _read_uploaded_text(file: UploadFile) -> str:
 
 @app.get("/")
 async def root() -> dict[str, Any]:
+    llm_status = get_llm_runtime_status()
     return {
         "name": settings.app_name,
         "status": "ready",
         "mode": "production",
         "schemes_loaded": len(get_scheme_catalog()),
         "live_sources": len(OFFICIAL_UPDATE_SOURCES),
+        "ai": llm_status,
         "timestamp": datetime.utcnow().isoformat() + "Z",
     }
 
 
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
+    llm_status = get_llm_runtime_status()
+    engine_name = "gemma+deterministic" if llm_status["llm_enabled"] else "deterministic-rule-based"
     return {
         "status": "healthy",
         "catalog_available": settings.scheme_catalog_path.exists(),
         "catalog_size": len(get_scheme_catalog()),
-        "engine": "deterministic-rule-based",
+        "engine": engine_name,
         "live_sources": len(OFFICIAL_UPDATE_SOURCES),
+        "ai": llm_status,
         "timestamp": datetime.utcnow().isoformat() + "Z",
     }
 

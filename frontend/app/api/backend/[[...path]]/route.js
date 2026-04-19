@@ -10,7 +10,8 @@ function getTargetUrl(request, pathSegments) {
   return new URL(`${pathname}${request.nextUrl.search}`, BACKEND_BASE_URL.replace(/\/$/, ''));
 }
 
-async function proxyRequest(request, { params }) {
+async function proxyRequest(request, context) {
+  const params = await context?.params;
   const targetUrl = getTargetUrl(request, params?.path || []);
   const headers = new Headers(request.headers);
   headers.delete('host');
