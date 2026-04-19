@@ -1,8 +1,10 @@
  "use client";
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Sparkles, Smartphone, Globe2, Radar, Chrome } from 'lucide-react';
+import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Sparkles, Smartphone, Globe2, Radar, Chrome, RefreshCw, Activity, BookOpen } from 'lucide-react';
+import { healthCheck } from '../lib/api';
 
 const highlights = [
   { title: 'AI scheme eligibility', copy: 'Reasoned results with scores, benefits, and application steps.', icon: Radar },
@@ -18,6 +20,42 @@ const steps = [
 ];
 
 export default function HomePage() {
+  const [systemStatus, setSystemStatus] = useState({ status: 'checking', catalog_size: 0, timestamp: '' });
+  const [statusError, setStatusError] = useState('');
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadStatus = async () => {
+      setRefreshingStatus(true);
+      setStatusError('');
+
+      try {
+        const snapshot = await healthCheck();
+        if (mounted) {
+          setSystemStatus(snapshot);
+        }
+      } catch (exception) {
+        if (mounted) {
+          setStatusError(exception.message || 'Unable to reach backend');
+        }
+      } finally {
+        if (mounted) {
+          setRefreshingStatus(false);
+        }
+      }
+    };
+
+    loadStatus();
+    const interval = window.setInterval(loadStatus, 30000);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+    };
+  }, []);
+
   return (
     <div className="space-y-24 pb-8 pt-4">
       <section className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
@@ -47,6 +85,9 @@ export default function HomePage() {
             </Link>
             <Link href="/simplifier" className="inline-flex items-center justify-center gap-2 rounded-full border border-white/12 bg-white/5 px-6 py-3.5 font-medium text-white transition hover:bg-white/10">
               Simplify a document <FileText size={18} />
+            </Link>
+            <Link href="/schemes" className="inline-flex items-center justify-center gap-2 rounded-full border border-white/12 bg-white/5 px-6 py-3.5 font-medium text-white transition hover:bg-white/10">
+              Browse schemes <BookOpen size={18} />
             </Link>
           </motion.div>
 
@@ -101,6 +142,42 @@ export default function HomePage() {
                 A real product: sign in with Google, run eligibility on actual scheme metadata, and export the results for a field-ready workflow.
               </p>
             </div>
+
+            <div className="mt-4 rounded-3xl border border-white/10 bg-slate-950/55 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-[0.24em] text-cyan-200/70">
+                    <Activity size={14} />
+                    Live backend status
+                  </div>
+                  <p className="mt-2 text-sm text-slate-300">
+                    {statusError || `${systemStatus.status === 'healthy' ? 'Backend is healthy' : 'Backend status is being checked'}. ${systemStatus.catalog_size ? `${systemStatus.catalog_size} schemes loaded.` : ''}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setRefreshingStatus(true);
+                    setStatusError('');
+                    try {
+                      setSystemStatus(await healthCheck());
+                    } catch (exception) {
+                      setStatusError(exception.message || 'Unable to refresh status');
+                    } finally {
+                      setRefreshingStatus(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/10"
+                >
+                  <RefreshCw size={14} className={refreshingStatus ? 'animate-spin' : ''} />
+                  Refresh
+                </button>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1">{systemStatus.engine || 'loading...'}</span>
+                <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1">{systemStatus.timestamp ? new Date(systemStatus.timestamp).toLocaleString() : 'waiting for backend'}</span>
+              </div>
+            </div>
           </div>
         </motion.div>
       </section>
@@ -154,6 +231,14 @@ export default function HomePage() {
             <p className="mt-3 text-sm leading-6 text-slate-400">
               Start with Google sign-in, then run an eligibility analysis, then simplify a document. The flow shows impact in the first 30 seconds and depth in the next minute.
             </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10">
+                Open eligibility <ArrowRight size={16} />
+              </Link>
+              <Link href="/status" className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10">
+                View live status <Activity size={16} />
+              </Link>
+            </div>
           </div>
         </div>
       </section>

@@ -58,6 +58,7 @@ export default function DashboardPage() {
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const [historyCount, setHistoryCount] = useState(0);
 
   useEffect(() => {
@@ -69,10 +70,12 @@ export default function DashboardPage() {
     event.preventDefault();
     setLoading(true);
     setError('');
+    setMessage('');
 
     try {
       const result = await analyzeUser(profile);
       setAnalysis(result);
+      setMessage('Analysis complete. You can export this result as a PDF or compare the top matches below.');
       const owner = typeof window !== 'undefined' ? window.localStorage.getItem('jansahayak.user') || 'guest' : 'guest';
       saveHistoryEntry({ type: 'eligibility', created_at: new Date().toISOString(), profile, result }, owner);
       setHistoryCount(getHistoryCount(owner));
@@ -87,7 +90,12 @@ export default function DashboardPage() {
     if (!analysis) {
       return;
     }
-    await exportResultsToPdf(profile, analysis);
+    try {
+      await exportResultsToPdf(profile, analysis);
+      setMessage('PDF exported successfully.');
+    } catch (exception) {
+      setError(exception.message || 'Unable to export PDF');
+    }
   };
 
   return (
@@ -190,6 +198,17 @@ export default function DashboardPage() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setAnalysis(null);
+                  setError('');
+                  setMessage('Analysis cleared.');
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-5 py-3 font-medium text-white transition hover:bg-white/10"
+              >
+                Clear results
+              </button>
+              <button
+                type="button"
                 onClick={handleExportPdf}
                 disabled={!analysis}
                 className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-5 py-3 font-medium text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
@@ -202,6 +221,8 @@ export default function DashboardPage() {
             <div className="rounded-3xl border border-cyan-400/15 bg-cyan-400/8 p-4 text-sm leading-6 text-slate-300">
               JanSahayak AI uses a structured scheme catalog and deterministic scoring logic to rank schemes that match the profile.
             </div>
+
+            {message ? <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">{message}</div> : null}
 
             {error ? (
               <div className="rounded-2xl border border-rose-400/20 bg-rose-400/10 p-4 text-sm text-rose-100">{error}</div>

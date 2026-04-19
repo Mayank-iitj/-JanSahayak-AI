@@ -19,7 +19,7 @@ The product combines three layers:
 - Frontend: Next.js App Router, Tailwind CSS, Framer Motion, Lucide Icons
 - Backend: FastAPI, Python, Pydantic
 - AI layer: Gemma-ready prompt templates with a deterministic reasoning engine
-- Data: Local JSON scheme catalog
+- Data: Local JSON scheme catalog plus live official government feeds
 - UX extras: Voice input, text-to-speech, PDF export, local history, dark/light mode
 
 ## Features
@@ -29,6 +29,8 @@ The product combines three layers:
 - Document simplification for PDFs or pasted text
 - Hindi, Hinglish, and English outputs
 - Google-only login and secure session gating
+- Live scheme browser backed by official government feeds and a refresh button
+- Same-origin frontend API proxy that is Vercel-ready
 - Voice input and spoken output for accessibility
 - Exportable eligibility report as PDF
 - History scoped to the signed-in user on the device
@@ -52,6 +54,8 @@ npm install
 npm run dev
 ```
 
+Set `BACKEND_URL` in production to point the frontend proxy at the deployed FastAPI service. In local development the proxy defaults to `http://127.0.0.1:8000`.
+
 ### Backend
 
 ```bash
@@ -62,12 +66,16 @@ pip install -r requirements.txt
 uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+For Vercel, deploy the backend project separately from the `backend` folder. The backend bundle is self-contained, including the scheme catalog under `backend/data/schemes.json`.
+
 ## API Endpoints
 
 - `GET /health` - health check
 - `POST /analyze-user` - rank schemes for a profile
 - `POST /simplify-doc` - simplify pasted text or an uploaded file
 - `POST /translate` - translate text into the selected language
+- `GET /schemes` - return the current catalog and live official updates
+- `GET /official-resources` - return the latest official government feed items
 
 ## Project Structure
 
@@ -86,4 +94,5 @@ JanSahayak AI is designed to feel like a funded startup MVP, not a student proto
 
 - The backend is built to support Gemma integration.
 - Scheme data is stored locally in [data/schemes.json](data/schemes.json).
+- The backend deployment also carries a copy at [backend/data/schemes.json](backend/data/schemes.json).
 - Authentication uses Google OAuth only.

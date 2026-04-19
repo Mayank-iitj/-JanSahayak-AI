@@ -4,15 +4,17 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signIn, signOut, useSession } from 'next-auth/react';
-import { ChevronRight, FileText, LayoutDashboard, Menu, Sparkles, ShieldCheck, History as HistoryIcon } from 'lucide-react';
+import { ChevronRight, FileText, LayoutDashboard, Menu, Sparkles, ShieldCheck, History as HistoryIcon, BookOpen, Activity } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 import AuthGate from './AuthGate';
 
 const navLinks = [
   { href: '/', label: 'Home', icon: Sparkles },
+  { href: '/schemes', label: 'Schemes', icon: BookOpen },
   { href: '/dashboard', label: 'Eligibility', icon: LayoutDashboard },
   { href: '/simplifier', label: 'Simplifier', icon: FileText },
   { href: '/history', label: 'History', icon: HistoryIcon },
+  { href: '/status', label: 'Status', icon: Activity },
 ];
 
 export default function AppShell({ children }) {

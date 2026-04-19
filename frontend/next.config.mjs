@@ -4,6 +4,7 @@ import path from 'path';
 const nextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.join(process.cwd()),
+  allowedDevOrigins: ['localhost', '127.0.0.1'],
   experimental: {
     scrollRestoration: true,
   },

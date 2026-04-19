@@ -14,6 +14,7 @@ export default function SimplifierPage() {
   const [result, setResult] = useState(null);
   const [language, setLanguage] = useState('en');
   const [listening, setListening] = useState(false);
+  const [message, setMessage] = useState('');
   const fileInputRef = useRef(null);
 
   const recognition = useMemo(() => {
@@ -39,11 +40,15 @@ export default function SimplifierPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setLoading(true);
+    setMessage('');
     try {
       const output = await simplifyDocument({ text, file, language });
       setResult(output);
+      setMessage('Document simplified successfully. You can copy, speak, or save the result now.');
       const owner = typeof window !== 'undefined' ? window.localStorage.getItem('jansahayak.user') || 'guest' : 'guest';
       saveHistoryEntry({ type: 'document', created_at: new Date().toISOString(), text, file_name: file?.name || '', result: output }, owner);
+    } catch (exception) {
+      setMessage(exception.message || 'Unable to simplify document');
     } finally {
       setLoading(false);
     }
@@ -51,6 +56,7 @@ export default function SimplifierPage() {
 
   const handleSpeechToText = () => {
     if (!recognition) {
+      setMessage('Speech recognition is not supported in this browser.');
       return;
     }
 
@@ -70,6 +76,7 @@ export default function SimplifierPage() {
 
   const speakSummary = () => {
     if (!result || typeof window === 'undefined' || !window.speechSynthesis) {
+      setMessage('Speech output is not available in this browser.');
       return;
     }
     const utterance = new SpeechSynthesisUtterance(result.summary || result.eli15_summary || '');
@@ -82,7 +89,12 @@ export default function SimplifierPage() {
     if (!result) {
       return;
     }
-    await navigator.clipboard.writeText([result.eli15_summary, ...(result.bullet_summary || []), ...(result.key_actions || [])].join('\n'));
+    try {
+      await navigator.clipboard.writeText([result.eli15_summary, ...(result.bullet_summary || []), ...(result.key_actions || [])].join('\n'));
+      setMessage('Summary copied to clipboard.');
+    } catch (exception) {
+      setMessage(exception.message || 'Unable to copy the summary.');
+    }
   };
 
   return (
@@ -192,6 +204,8 @@ export default function SimplifierPage() {
                 Copy summary
               </button>
             </div>
+
+            {message ? <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">{message}</div> : null}
           </form>
 
           <div className="space-y-4">
