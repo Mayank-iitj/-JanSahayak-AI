@@ -32,6 +32,8 @@ class Settings:
     scheme_catalog_path: Path = ROOT_DIR / "data" / "schemes.json"
     gemma_endpoint: str | None = os.getenv("JANSAHAYAK_GEMMA_ENDPOINT")
     gemma_api_key: str | None = os.getenv("JANSAHAYAK_GEMMA_API_KEY")
+    groq_api_key: str | None = os.getenv("JANSAHAYAK_GROQ_API_KEY")
+    groq_model: str = os.getenv("JANSAHAYAK_GROQ_MODEL", "llama-3.3-70b-versatile")
 
 
 settings = Settings()

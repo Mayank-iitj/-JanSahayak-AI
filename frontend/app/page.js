@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Sparkles, Smartphone, Globe2, Radar, Chrome, RefreshCw, Activity, BookOpen } from 'lucide-react';
+import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Sparkles, Smartphone, Globe2, Radar, Chrome, RefreshCw, Activity, BookOpen, BrainCircuit } from 'lucide-react';
 import { healthCheck } from '../lib/api';
 
 const highlights = [
@@ -82,6 +82,9 @@ export default function HomePage() {
           <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16, duration: 0.65 }} className="flex flex-col gap-3 sm:flex-row">
             <Link href="/signin" className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 px-6 py-3.5 font-medium text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:scale-[1.01]">
               Login / Signup with Google <Chrome size={18} />
+            </Link>
+            <Link href="/ai-insights" className="inline-flex items-center justify-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-400/10 px-6 py-3.5 font-medium text-cyan-100 transition hover:bg-cyan-400/15">
+              Open AI Insights <BrainCircuit size={18} />
             </Link>
             <Link href="/simplifier" className="inline-flex items-center justify-center gap-2 rounded-full border border-white/12 bg-white/5 px-6 py-3.5 font-medium text-white transition hover:bg-white/10">
               Simplify a document <FileText size={18} />
@@ -239,6 +242,37 @@ export default function HomePage() {
                 View live status <Activity size={16} />
               </Link>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="glass-panel rounded-[2rem] p-6 sm:p-8">
+        <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
+          <div>
+            <p className="text-xs uppercase tracking-[0.25em] text-cyan-200/70">SEO-focused AI entry points</p>
+            <h2 className="mt-3 font-[family-name:var(--font-display)] text-3xl font-semibold text-white sm:text-4xl">Quick AI insight access from every journey.</h2>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300">
+              JanSahayak AI is structured so citizens can discover scheme eligibility insights, document simplification, and official updates in one click from any page.
+              This improves discoverability for searches around jansahayak, AI scheme checker, and government benefits assistant.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <Link href="/ai-insights" className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white transition hover:bg-white/10">
+              <span className="flex items-center gap-2"><BrainCircuit size={16} /> AI Insights Hub</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link href="/dashboard" className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white transition hover:bg-white/10">
+              <span className="flex items-center gap-2"><Radar size={16} /> Eligibility Intelligence</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link href="/simplifier" className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white transition hover:bg-white/10">
+              <span className="flex items-center gap-2"><FileText size={16} /> Document Insight Simplifier</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link href="/schemes" className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white transition hover:bg-white/10">
+              <span className="flex items-center gap-2"><BookOpen size={16} /> Scheme Discovery Catalog</span>
+              <ArrowRight size={16} />
+            </Link>
           </div>
         </div>
       </section>

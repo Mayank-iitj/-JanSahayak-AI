@@ -29,7 +29,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
 from src.config import get_settings
-from ai.engine import analyze_user_profile, get_llm_runtime_status, get_scheme_catalog, simplify_document, translate_text
+from ai.engine import analyze_user_profile, get_llm_runtime_status, get_scheme_catalog, get_scheme_page_snapshot_for_url, simplify_document, translate_text
 
 
 settings = get_settings()
@@ -85,6 +85,12 @@ class UserProfileRequest(BaseModel):
 class TranslateRequest(BaseModel):
     text: str = Field(..., min_length=1)
     target_language: str = Field(default="en")
+
+
+class SchemeScrapeRequest(BaseModel):
+    scheme_id: Optional[str] = None
+    url: Optional[str] = None
+    force_refresh: bool = False
 
 
 def _strip_markup(value: str) -> str:
@@ -280,7 +286,7 @@ async def root() -> dict[str, Any]:
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
     llm_status = get_llm_runtime_status()
-    engine_name = "gemma+deterministic" if llm_status["llm_enabled"] else "deterministic-rule-based"
+    engine_name = f'{llm_status["llm_provider"]}+deterministic' if llm_status["llm_enabled"] else "deterministic-rule-based"
     return {
         "status": "healthy",
         "catalog_available": settings.scheme_catalog_path.exists(),
@@ -367,3 +373,27 @@ async def simplify_doc(
 @app.post("/translate")
 async def translate(request: TranslateRequest) -> dict[str, Any]:
     return translate_text(request.text, request.target_language)
+
+
+@app.post("/scheme-scrape")
+async def scheme_scrape(request: SchemeScrapeRequest) -> dict[str, Any]:
+    catalog = get_scheme_catalog()
+    scheme = None
+
+    if request.scheme_id:
+        scheme = next((item for item in catalog if item.get("id") == request.scheme_id), None)
+
+    target_url = request.url or (scheme.get("official_link") if scheme else None)
+    if not target_url:
+        raise HTTPException(status_code=400, detail="Provide a scheme_id or url to scrape.")
+
+    snapshot = get_scheme_page_snapshot_for_url(target_url, force_refresh=request.force_refresh)
+    if not snapshot:
+        raise HTTPException(status_code=502, detail="Unable to scrape the official scheme page.")
+
+    return {
+        "scheme_id": scheme.get("id") if scheme else request.scheme_id,
+        "scheme_name": scheme.get("name") if scheme else None,
+        "official_link": target_url,
+        "snapshot": snapshot,
+    }

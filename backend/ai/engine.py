@@ -11,7 +11,8 @@ from typing import Any
 
 import httpx
 
-from .prompts import ELIGIBILITY_PROMPT_TEMPLATE, SIMPLIFICATION_PROMPT_TEMPLATE, TRANSLATION_PROMPT_TEMPLATE
+from .prompts import ELIGIBILITY_PROMPT_TEMPLATE, SCHEME_SCRAPE_PROMPT_TEMPLATE, SIMPLIFICATION_PROMPT_TEMPLATE, TRANSLATION_PROMPT_TEMPLATE
+from .scraper import build_scheme_page_context, get_scheme_page_snapshot
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -65,6 +66,9 @@ COMMON_TRANSLATIONS = {
 GEMMA_ENDPOINT = (os.getenv("JANSAHAYAK_GEMMA_ENDPOINT") or "").strip()
 GEMMA_API_KEY = (os.getenv("JANSAHAYAK_GEMMA_API_KEY") or "").strip()
 GEMMA_MODEL = (os.getenv("JANSAHAYAK_GEMMA_MODEL") or "gemma4").strip()
+GROQ_API_KEY = (os.getenv("JANSAHAYAK_GROQ_API_KEY") or "").strip()
+GROQ_MODEL = (os.getenv("JANSAHAYAK_GROQ_MODEL") or "llama-3.3-70b-versatile").strip()
+GROQ_TIMEOUT_SECONDS = float(os.getenv("JANSAHAYAK_GROQ_TIMEOUT_SECONDS", "25"))
 GEMMA_TIMEOUT_SECONDS = float(os.getenv("JANSAHAYAK_GEMMA_TIMEOUT_SECONDS", "25"))
 
 
@@ -73,7 +77,7 @@ def get_llm_runtime_status() -> dict[str, Any]:
     endpoint_lower = endpoint.lower()
 
     if not endpoint:
-        provider = "disabled"
+        provider = "groq" if GROQ_API_KEY else "disabled"
     elif "11434" in endpoint_lower or endpoint_lower.endswith("/api/generate"):
         provider = "ollama"
     elif "/v1/chat/completions" in endpoint_lower or "/chat/completions" in endpoint_lower:
@@ -81,12 +85,15 @@ def get_llm_runtime_status() -> dict[str, Any]:
     else:
         provider = "generic-http"
 
+    if provider == "disabled" and GROQ_API_KEY:
+        provider = "groq"
+
     return {
-        "llm_enabled": bool(endpoint),
+        "llm_enabled": bool(endpoint) or bool(GROQ_API_KEY),
         "llm_provider": provider,
-        "llm_model": GEMMA_MODEL if endpoint else None,
-        "llm_endpoint_configured": bool(endpoint),
-        "llm_timeout_seconds": GEMMA_TIMEOUT_SECONDS,
+        "llm_model": GEMMA_MODEL if endpoint else (GROQ_MODEL if GROQ_API_KEY else None),
+        "llm_endpoint_configured": bool(endpoint) or bool(GROQ_API_KEY),
+        "llm_timeout_seconds": GEMMA_TIMEOUT_SECONDS if endpoint else GROQ_TIMEOUT_SECONDS,
     }
 
 
@@ -209,6 +216,18 @@ def _gemma_enabled() -> bool:
     return bool(GEMMA_ENDPOINT)
 
 
+def _groq_enabled() -> bool:
+    return bool(GROQ_API_KEY)
+
+
+def _active_llm_engine_label() -> str:
+    if _groq_enabled():
+        return "groq+deterministic"
+    if _gemma_enabled():
+        return "gemma+deterministic"
+    return "deterministic-rule-based"
+
+
 def _call_gemma(prompt: str, system: str = "You are a precise assistant for Indian public-service workflows.") -> str | None:
     if not _gemma_enabled():
         return None
@@ -268,6 +287,47 @@ def _call_gemma(prompt: str, system: str = "You are a precise assistant for Indi
         return None
 
 
+def _call_groq(prompt: str, system: str = "You are a precise assistant for Indian public-service workflows.") -> str | None:
+    if not _groq_enabled():
+        return None
+
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {GROQ_API_KEY}",
+    }
+
+    payload = {
+        "model": GROQ_MODEL,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.2,
+    }
+
+    try:
+        with httpx.Client(timeout=GROQ_TIMEOUT_SECONDS) as client:
+            response = client.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+            return (
+                data.get("choices", [{}])[0]
+                .get("message", {})
+                .get("content", "")
+                .strip()
+            ) or None
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def _call_preferred_llm(prompt: str, system: str = "You are a precise assistant for Indian public-service workflows.") -> str | None:
+    return _call_gemma(prompt, system=system) or _call_groq(prompt, system=system)
+
+
+def get_scheme_page_snapshot_for_url(url: str | None, force_refresh: bool = False) -> dict[str, Any] | None:
+    return get_scheme_page_snapshot(url or "", force_refresh=force_refresh)
+
+
 def analyze_user_profile(profile: dict[str, Any]) -> dict[str, Any]:
     language = _normalize_language(profile.get("language"))
     catalog = get_scheme_catalog()
@@ -295,6 +355,14 @@ def analyze_user_profile(profile: dict[str, Any]) -> dict[str, Any]:
     ranked.sort(key=lambda item: item["eligibility_score"], reverse=True)
     recommendations = ranked[:5]
 
+    official_snapshots: list[dict[str, Any]] = []
+    for recommendation in recommendations[:3]:
+        scheme = next((item for item in catalog if item.get("id") == recommendation.get("scheme_id")), None)
+        snapshot = get_scheme_page_snapshot_for_url(scheme.get("official_link") if scheme else None) if scheme else None
+        if snapshot:
+            recommendation["official_snapshot"] = snapshot
+            official_snapshots.append(snapshot)
+
     if language == "hi":
         summary_text = (
             f"आपकी प्रोफ़ाइल के अनुसार {len(recommendations)} उपयुक्त योजनाएँ मिली हैं। "
@@ -316,20 +384,23 @@ def analyze_user_profile(profile: dict[str, Any]) -> dict[str, Any]:
             "in under 120 words and include two practical next steps.\n\n"
             f"Language: {language}\n"
             f"Profile: {json.dumps(profile, ensure_ascii=False)}\n"
-            f"Top recommendation: {json.dumps(top, ensure_ascii=False)}"
+            f"Top recommendation: {json.dumps(top, ensure_ascii=False)}\n"
+            f"Official source context: {build_scheme_page_context(top.get('official_snapshot'))}"
         )
-        llm_summary = _call_gemma(llm_prompt)
+        llm_summary = _call_preferred_llm(llm_prompt)
 
     return {
-        "engine": "gemma+deterministic" if llm_summary else "deterministic-rule-based",
+        "engine": _active_llm_engine_label() if llm_summary else "deterministic-rule-based",
         "language": language,
         "summary": llm_summary or summary_text,
         "deterministic_summary": summary_text,
         "prompt_templates": {"eligibility": ELIGIBILITY_PROMPT_TEMPLATE},
+        "source_snapshot_template": SCHEME_SCRAPE_PROMPT_TEMPLATE,
         "recommendations": recommendations,
         "comparison": recommendations[:2],
-        "llm_enabled": _gemma_enabled(),
-        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
+        "official_snapshots": official_snapshots,
+        "llm_enabled": _gemma_enabled() or _groq_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else (GROQ_MODEL if _groq_enabled() else None),
         "generated_at": None,
     }
 
@@ -360,7 +431,7 @@ def simplify_document(text: str, language: str = "en") -> dict[str, Any]:
         warnings = [_translate_phrase(sentence, normalized_language) for sentence in warnings]
         summary_sentences = [_translate_phrase(sentence, normalized_language) for sentence in summary_sentences]
 
-    llm_text = _call_gemma(
+    llm_text = _call_preferred_llm(
         (
             "Simplify the following government/welfare text for a common citizen. "
             "Return exactly:\n"
@@ -378,7 +449,7 @@ def simplify_document(text: str, language: str = "en") -> dict[str, Any]:
         summary_value = llm_text
 
     return {
-        "engine": "gemma+deterministic" if llm_text else "deterministic-rule-based",
+        "engine": _active_llm_engine_label() if llm_text else "deterministic-rule-based",
         "language": normalized_language,
         "title": _localize_heading(normalized_language, "summary"),
         "summary": summary_value,
@@ -390,14 +461,14 @@ def simplify_document(text: str, language: str = "en") -> dict[str, Any]:
         "key_actions": key_actions or [_translate_phrase("Read the conditions carefully.", normalized_language)],
         "warnings": warnings or [_translate_phrase("Check deadlines and required documents.", normalized_language)],
         "prompt_templates": {"simplification": SIMPLIFICATION_PROMPT_TEMPLATE},
-        "llm_enabled": _gemma_enabled(),
-        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
+        "llm_enabled": _gemma_enabled() or _groq_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else (GROQ_MODEL if _groq_enabled() else None),
     }
 
 
 def translate_text(text: str, target_language: str) -> dict[str, Any]:
     normalized_language = _normalize_language(target_language)
-    llm_output = _call_gemma(
+    llm_output = _call_preferred_llm(
         (
             "Translate this text faithfully. Preserve meaning and keep a natural tone. "
             f"Target language: {normalized_language}.\n\n"
@@ -406,10 +477,10 @@ def translate_text(text: str, target_language: str) -> dict[str, Any]:
     )
     translated = llm_output or _translate_phrase(text, normalized_language)
     return {
-        "engine": "gemma+deterministic" if llm_output else "deterministic-rule-based",
+        "engine": _active_llm_engine_label() if llm_output else "deterministic-rule-based",
         "target_language": normalized_language,
         "translated_text": translated,
         "prompt_templates": {"translation": TRANSLATION_PROMPT_TEMPLATE},
-        "llm_enabled": _gemma_enabled(),
-        "llm_model": GEMMA_MODEL if _gemma_enabled() else None,
+        "llm_enabled": _gemma_enabled() or _groq_enabled(),
+        "llm_model": GEMMA_MODEL if _gemma_enabled() else (GROQ_MODEL if _groq_enabled() else None),
     }

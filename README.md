@@ -18,7 +18,7 @@ The product combines three layers:
 
 - Frontend: Next.js App Router, Tailwind CSS, Framer Motion, Lucide Icons
 - Backend: FastAPI, Python, Pydantic
-- AI layer: Gemma4-ready runtime with deterministic fallback
+- AI layer: Groq-first runtime with Gemma4 fallback and deterministic safety mode
 - Data: Local JSON scheme catalog plus live official government feeds
 - UX extras: Voice input, text-to-speech, PDF export, local history, dark/light mode
 
@@ -56,6 +56,14 @@ npm run dev
 
 Set `BACKEND_URL` in production to point the frontend proxy at the deployed FastAPI service. In local development the proxy defaults to `http://127.0.0.1:8000`.
 
+Set these frontend environment variables before deployment:
+
+```bash
+NEXT_PUBLIC_APP_URL=https://your-frontend-domain
+NEXTAUTH_URL=https://your-frontend-domain
+BACKEND_URL=https://your-backend-domain
+```
+
 ### Backend
 
 ```bash
@@ -68,19 +76,22 @@ uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 
 For Vercel, deploy the backend project separately from the `backend` folder. The backend bundle is self-contained, including the scheme catalog under `backend/data/schemes.json`.
 
-### Gemma4 Configuration (Optional Now)
+### AI Configuration
 
-You can run the full app today without a model and it will use deterministic fallback. When you are ready to enable Gemma4, set backend environment variables:
+You can run the full app today without a local model and it will use Groq first, then Gemma4 when configured, then deterministic fallback.
 
 ```bash
+JANSAHAYAK_GROQ_API_KEY=your_groq_key
+JANSAHAYAK_GROQ_MODEL=llama-3.3-70b-versatile
+JANSAHAYAK_GROQ_TIMEOUT_SECONDS=25
 JANSAHAYAK_GEMMA_ENDPOINT=http://127.0.0.1:11434/api/generate
 JANSAHAYAK_GEMMA_MODEL=gemma4
 JANSAHAYAK_GEMMA_TIMEOUT_SECONDS=25
-# Optional for hosted OpenAI-compatible endpoints
-JANSAHAYAK_GEMMA_API_KEY=
+# Optional for hosted OpenAI-compatible Gemma endpoints
+JANSAHAYAK_GEMMA_API_KEY=your_gemma_key
 ```
 
-The backend auto-detects provider mode from the endpoint and reports AI readiness in `GET /health` and `GET /` under the `ai` field.
+The backend auto-detects provider mode and reports AI readiness in `GET /health` and `GET /` under the `ai` field. The official scheme scraper can be called directly and also feeds official-page context into the AI prompts when available.
 
 ## API Endpoints
 
@@ -90,6 +101,7 @@ The backend auto-detects provider mode from the endpoint and reports AI readines
 - `POST /translate` - translate text into the selected language
 - `GET /schemes` - return the current catalog and live official updates
 - `GET /official-resources` - return the latest official government feed items
+- `POST /scheme-scrape` - scrape an official scheme page by `scheme_id` or URL
 
 ## Project Structure
 
@@ -110,3 +122,12 @@ JanSahayak AI is designed to feel like a funded startup MVP, not a student proto
 - Scheme data is stored locally in [data/schemes.json](data/schemes.json).
 - The backend deployment also carries a copy at [backend/data/schemes.json](backend/data/schemes.json).
 - Authentication uses Google OAuth only.
+
+## SEO And Crawl Readiness
+
+- Global metadata, Open Graph, Twitter cards, and JSON-LD schema are configured in the Next.js root layout.
+- Route metadata is configured for indexable pages and `noindex` is applied on private user pages.
+- XML sitemap is available at `/sitemap.xml`.
+- Robots policy is available at `/robots.txt`.
+- AI Insights quick-access route is available at `/ai-insights` and linked globally for crawl depth and user discoverability.
+- Ensure `NEXT_PUBLIC_APP_URL` points to the production domain so canonical URLs and sitemap host values are correct.

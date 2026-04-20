@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signIn, signOut, useSession } from 'next-auth/react';
-import { ChevronRight, FileText, LayoutDashboard, Menu, Sparkles, ShieldCheck, History as HistoryIcon, BookOpen, Activity } from 'lucide-react';
+import { ChevronRight, FileText, LayoutDashboard, Menu, Sparkles, ShieldCheck, History as HistoryIcon, BookOpen, Activity, BrainCircuit } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 import AuthGate from './AuthGate';
 
@@ -13,6 +13,7 @@ const navLinks = [
   { href: '/schemes', label: 'Schemes', icon: BookOpen },
   { href: '/dashboard', label: 'Eligibility', icon: LayoutDashboard },
   { href: '/simplifier', label: 'Simplifier', icon: FileText },
+  { href: '/ai-insights', label: 'AI Insights', icon: BrainCircuit },
   { href: '/history', label: 'History', icon: HistoryIcon },
   { href: '/status', label: 'Status', icon: Activity },
 ];
@@ -165,6 +166,14 @@ export default function AppShell({ children }) {
           <p className="text-slate-500">Designed for Hindi, Hinglish, and English accessibility.</p>
         </div>
       </footer>
+
+      <Link
+        href="/ai-insights"
+        className="fixed bottom-6 right-6 z-[70] inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-gradient-to-r from-cyan-400 to-emerald-400 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/30 transition hover:scale-[1.02]"
+      >
+        <BrainCircuit size={16} />
+        AI Insights
+      </Link>
     </div>
   );
 }
